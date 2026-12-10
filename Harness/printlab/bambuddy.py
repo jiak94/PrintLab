@@ -51,6 +51,36 @@ class Client:
         return r.json()
 
 
+BUILTIN_INVENTORY = {"spools": "inventory/spools", "assignments": "inventory/assignments"}
+SPOOLMAN_INVENTORY = {"spools": "spoolman/inventory/spools", "assignments": "spoolman/inventory/slot-assignments/all"}
+
+
+def inventory_paths(client):
+    """Bambuddy keeps a built-in inventory and a Spoolman one; only one is live.
+
+    With Spoolman enabled Bambuddy stops writing RFID matches, slot assignments
+    and usage to the built-in tables, so reading them would show a frozen
+    snapshot. Its Spoolman routes return the same InventorySpool shape.
+    """
+    status = client.get("spoolman/status")
+    enabled = status.get("enabled") if isinstance(status, dict) else None
+    if type(enabled) is not bool:
+        raise core.WorkflowError("Bambuddy did not report which inventory is active")
+    return SPOOLMAN_INVENTORY if enabled else BUILTIN_INVENTORY
+
+
+def read_inventory(client):
+    """Return (assignments, spools) from the live inventory; assignment IDs use spool_id."""
+    paths = inventory_paths(client)
+    assignments, spools = client.get(paths["assignments"]), client.get(paths["spools"])
+    if not isinstance(assignments, list) or not isinstance(spools, list):
+        raise core.WorkflowError("Unexpected inventory response")
+    if paths is SPOOLMAN_INVENTORY:
+        assignments = [{"printer_id": a.get("printer_id"), "ams_id": a.get("ams_id"), "tray_id": a.get("tray_id"),
+                        "spool_id": a.get("spoolman_spool_id")} for a in assignments]
+    return assignments, spools
+
+
 def telemetry_age(status):
     """last_ams_update is printer-derived, unlike time the HTTP response was fetched."""
     stamp = status.get("last_ams_update")
@@ -100,8 +130,7 @@ def device():
                       message="已连接；设备数据时间未知或已过期。" if online and stale else "设备已连接。" if online else "打印机离线；状态不可用于开始打印。")
         assignments, spools = [], []
         try:
-            assignments = client.get("inventory/assignments")
-            spools = client.get("inventory/spools")
+            assignments, spools = read_inventory(client)
         except (httpx.HTTPError, ValueError, core.WorkflowError):
             pass  # Failure to enrich names must not turn a connected device into offline.
         result["material_slots"] = materials.slot_overview(raw, assignments, spools,
@@ -135,7 +164,7 @@ def inventory():
     client = None
     try:
         client = Client()
-        rows = client.get("inventory/spools")
+        rows = client.get(inventory_paths(client)["spools"])
         baseline_path = core.safe_path(core.ROOT, 'Library/Materials/quantity-baseline.json', require_file=False)
         # Preserve historical evidence when upgrading an existing private workspace.
         if not baseline_path.is_file():

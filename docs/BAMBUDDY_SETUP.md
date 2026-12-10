@@ -10,6 +10,14 @@ PrintLab 通过 HTTP API 读取独立运行的 Bambuddy。当前适配验证版�
 4. 读取打印机 ID，写入 `Runtime/config.json` 的 `printer_id`。设备型号、喷嘴、打印板与实际供料路线写入设备档案。
 5. 运行 `printlab status` 和 `printlab materials`。核对目标机器、在线状态、数据更新时间和槽位。首次连接结果写入自己的 `Library/Devices/X2D/installed.md`。
 
+## Spoolman 模式
+
+Bambuddy 可以把耗材库存交给 Spoolman。开启后它不再写内置库存，RFID 匹配、AMS 槽位分配和用量都记在 Spoolman 里。PrintLab 每次读取库存前先查询 `spoolman/status`，再按结果读取 `spoolman/inventory/spools` 和 `spoolman/inventory/slot-assignments/all`，或者读内置的 `inventory/spools` 和 `inventory/assignments`。两组接口都只需要读取状态权限。Bambuddy 没有返回明确的模式时，PrintLab 报告库存不可用，不会自己猜测。
+
+Spoolman 模式下，`material-intake` 写入 `spoolman/inventory/spools`：必须提供标称重量 `label_weight`（Spoolman 不接受未知重量），不支持 `material_number`（接口会静默丢弃）。
+
+槽位核对要求料卷的产品线和设备报告的系列一致。Bambuddy 的约定是耗材名只写产品线（例如 `PETG Basic`），颜色名写在料卷的 `extra.bambu_color_name`。其他工具建的耗材如果把颜色写进名称，槽位会显示为未匹配，余量检查也会报告未知。
+
 需要通过 Bambuddy 发送具体任务时，再按所选通道配置独立写入凭据。官方 Studio 通道的控制条件见打印指南。[打印能力](PRINTING.md)
 
 ## 可复现的接口验收

@@ -27,6 +27,8 @@ def test_inventory_and_cold_context_read_current_shared_quantities(tmp_path,monk
     rows=[{'id':1,'label_weight':1000,'weight_used':0,'tag_uid':'private-tag'}]
     class Fake:
         def get(self,path):
+            if path=='spoolman/status':
+                return {'enabled':False}
             assert path=='inventory/spools'
             return rows
         def close(self): pass
