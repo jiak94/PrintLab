@@ -61,12 +61,21 @@ def setup(tmp_path, monkeypatch):
             self.spools = spools
             self.queue = []
             self.gets = []
+            self.spoolman = False
         def get(self, path):
             self.gets.append(path)
             if path == 'printers/7/status': return self.live
             if path == 'queue/': return self.queue
-            if path == 'inventory/assignments': return self.assignments
-            if path == 'inventory/spools': return self.spools
+            if path == 'spoolman/status': return {'enabled': self.spoolman, 'connected': self.spoolman, 'url': None}
+            if self.spoolman:
+                if path == 'spoolman/inventory/slot-assignments/all':
+                    return [{'printer_id': a['printer_id'], 'printer_name': 'Synthetic', 'ams_id': a['ams_id'],
+                             'tray_id': a['tray_id'], 'spoolman_spool_id': a['spool_id'], 'ams_label': None}
+                            for a in self.assignments]
+                if path == 'spoolman/inventory/spools': return self.spools
+            else:
+                if path == 'inventory/assignments': return self.assignments
+                if path == 'inventory/spools': return self.spools
             raise AssertionError(path)
         def post(self, *a, **kw): raise AssertionError('No device writes allowed')
         def patch(self, *a, **kw): raise AssertionError('No device writes allowed')
@@ -208,6 +217,14 @@ def test_wrong_color_or_moved_spool_does_not_remap(setup):
     assert 'route' in {x['id'] for x in r['blockers']}
     assert not r['materials'][0]['sufficient']
     assert core.read_json(setup[1] / 'job.json')['mapping']['ams_mapping'] == [4]
+
+
+def test_spoolman_inventory_feeds_the_quantity_check(setup):
+    reg(setup); setup[3].spoolman = True
+    report = ready(setup)
+    assert report['ready'] is True
+    assert report['materials'][0]['estimated_available_grams'] == 340
+    assert 'spoolman/inventory/spools' in setup[3].gets and 'inventory/spools' not in setup[3].gets
 
 
 def test_inventory_identity_and_label_weight_required(setup):

@@ -35,6 +35,18 @@ def _payload(spool, source):
     return result
 
 
+def _spoolman_payload(payload):
+    """Bambuddy's Spoolman route rejects unknown weight and silently drops these fields.
+
+    Refuse instead of storing a record that would no longer match what the user confirmed.
+    """
+    if payload['label_weight'] <= 0:
+        raise core.WorkflowError('Spoolman needs the spool label weight in grams; add label_weight from the packaging')
+    if 'material_number' in payload:
+        raise core.WorkflowError('Spoolman does not store material_number; register without it')
+    del payload['data_origin']
+
+
 def register(spool, source, request_id, client_factory=None):
     """One request describes one physical spool. Reuse it after interruption."""
     source = workspace.required_text(source, 'User confirmation source')
@@ -53,7 +65,10 @@ def register(spool, source, request_id, client_factory=None):
         payload['note'] += '\n' + marker
         client = (client_factory or bambuddy.Client)(write=True)
         try:
-            rows = client.get('inventory/spools')
+            spools_path = bambuddy.inventory_paths(client)['spools']
+            if spools_path == bambuddy.SPOOLMAN_INVENTORY['spools']:
+                _spoolman_payload(payload)
+            rows = client.get(spools_path)
             if not isinstance(rows, list):
                 raise core.WorkflowError('Unexpected inventory response')
             matches = [row for row in rows if marker in str(row.get('note') or '')]
@@ -75,10 +90,10 @@ def register(spool, source, request_id, client_factory=None):
             journal['requests'][request_id] = {'status': 'pending', 'fingerprint': fingerprint,
                 'service': service, 'marker': marker, 'started_at': core.now()}
             core.write_json(path, journal)
-            row = client.post('inventory/spools', json=payload)
+            row = client.post(spools_path, json=payload)
             if type(row.get('id')) is not int:
                 raise core.WorkflowError('Intake response has no spool ID; rerun this same request to reconcile')
-            observed = client.get(f"inventory/spools/{row['id']}")
+            observed = client.get(f"{spools_path}/{row['id']}")
             if observed.get('id') != row['id'] or marker not in str(observed.get('note') or ''):
                 raise core.WorkflowError('Spool readback did not match; keep the request for reconciliation')
             journal['requests'][request_id].update(status='registered', spool_id=row['id'], observed_at=core.now())

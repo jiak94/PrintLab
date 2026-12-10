@@ -383,9 +383,7 @@ def check(pid, jid, *, client=None, inspector=None):
                              and expected_types == actual_types and all(actual_types))
                 record('nozzles', '喷嘴规格', nozzle_ok, '实际喷嘴直径和类型与切片一致', '实际喷嘴规格未知或不符')
                 def quantity():
-                    assignments, spools = client.get('inventory/assignments'), client.get('inventory/spools')
-                    if not isinstance(assignments, list) or not isinstance(spools, list):
-                        raise core.WorkflowError('库存返回格式不正确')
+                    assignments, spools = bambuddy.read_inventory(client)
                     return quantity_checks(bindings, status, assignments, spools)
                 quantities = probe('inventory', '当前料卷身份', quantity, '已读取实际料卷绑定', '无法读取当前料卷绑定和卷重') or []
                 record('quantity', '耗材余量', bool(quantities) and all(q['sufficient'] for q in quantities), '各料位预计余量足够，已留10%且至少10克余量', '部分耗材不足或余量未知，请查看材料明细')

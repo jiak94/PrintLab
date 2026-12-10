@@ -14,6 +14,8 @@ class InventoryClient:
         self.persist = True
 
     def get(self, path):
+        if path == 'spoolman/status':
+            return {'enabled': False}
         if path == 'inventory/spools':
             return copy.deepcopy(self.rows)
         return copy.deepcopy(next(row for row in self.rows if path == f"inventory/spools/{row['id']}"))
